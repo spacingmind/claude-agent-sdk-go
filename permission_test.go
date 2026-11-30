@@ -125,10 +125,12 @@ func TestPermissionUpdateMarshalDestination(t *testing.T) {
 			for _, destination := range []string{"", "session", "userSettings", "localSettings"} {
 				t.Run("destination="+destination, func(t *testing.T) {
 					m := marshalUpdate(t, PermissionUpdate{Type: typ, Destination: destination})
+
 					want := destination
 					if want == "" {
 						want = "session"
 					}
+
 					assertKeys(t, m, map[string]any{"destination": want})
 				})
 			}

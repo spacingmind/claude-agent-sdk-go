@@ -12,39 +12,48 @@ func TestClient_QuerySyntheticWireShape(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+
 	c, err := New(t.TempDir(), fakeCLIEnvOpts(t, "capture_stdin", "CLAUDECODE_FAKE_MAX_LINES=1")...)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
+
 	defer func() { _ = c.Close() }()
 
 	if err := c.Query(ctx, "ordinary"); err != nil {
 		t.Fatalf("Query() error = %v", err)
 	}
+
 	if err := c.QuerySynthetic(ctx, "synthetic"); err != nil {
 		t.Fatalf("QuerySynthetic() error = %v", err)
 	}
+
 	if err := c.QuerySyntheticWithSession(ctx, "session synthetic", "session-123"); err != nil {
 		t.Fatalf("QuerySyntheticWithSession() error = %v", err)
 	}
+
 	// The harness dumps recorded lines after one control request.
 	if err := c.Interrupt(ctx); err != nil {
 		t.Fatalf("Interrupt() error = %v", err)
 	}
 
 	var captured []string
+
 	select {
 	case msg, ok := <-c.ReceiveResponse(ctx):
 		res, isResult := msg.(ResultMessage)
+
 		if !ok || !isResult {
 			t.Fatalf("expected captured result, got %#v", msg)
 		}
+
 		if err := json.Unmarshal([]byte(res.Result), &captured); err != nil {
 			t.Fatalf("unmarshal captured stdin: %v", err)
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+
 	if len(captured) != 4 {
 		t.Fatalf("captured %d lines, want three user turns and interrupt", len(captured))
 	}

@@ -628,7 +628,7 @@ type Client struct {
 // autonomous run can opt in explicitly with
 // WithPermissionMode("bypassPermissions") and/or
 // WithPermissionPolicy(AutoApprovePolicy{}).
-func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocyclo,funlen  // sequential construction steps (options, binary resolution, spawn, initialize handshake), not nested branching
+func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocyclo  // sequential construction steps (options, binary resolution, spawn, initialize handshake), not nested branching
 	o := options{
 		permissionMode:   "default",
 		permissionPolicy: AutoDenyPolicy{},
@@ -991,6 +991,7 @@ func buildSubprocessEnv(o *options) []string {
 	if o.enableFileCheckpointing && !hasEnvKey(o.env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") {
 		caller = append(caller, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true")
 	}
+
 	caller = append(caller, o.env...)
 	if o.clientApp != nil {
 		caller = append(caller, "CLAUDE_AGENT_SDK_CLIENT_APP="+*o.clientApp)
@@ -1030,8 +1031,9 @@ func resolveSettings(o *options) (string, error) {
 		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil {
 			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox: %w", err)
 		}
+
 		if merged == nil {
-			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox")
+			return "", errors.New("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox")
 		}
 	}
 
