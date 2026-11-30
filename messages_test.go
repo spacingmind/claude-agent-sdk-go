@@ -414,6 +414,73 @@ func TestDecodeLine_ResultMessage(t *testing.T) {
 	})
 }
 
+func TestDecodeLine_UserMessageUUIDs(t *testing.T) {
+	runDecodeLineTests(t, []decodeLineTestCase{
+		{
+			name: "assistant with user_message_uuid and user_message_uuids",
+			line: `{"type":"assistant","session_id":"s1","user_message_uuid":"um-1","user_message_uuids":["um-1","um-2"],"message":{"model":"m","content":[{"type":"text","text":"hi"}]}}`,
+			want: AssistantMessage{
+				Content:          []ContentBlock{TextBlock{Text: "hi"}},
+				Model:            "m",
+				SessionID:        "s1",
+				UserMessageUUID:  "um-1",
+				UserMessageUUIDs: []string{"um-1", "um-2"},
+			},
+		},
+		{
+			name: "assistant without user_message_uuid fields",
+			line: `{"type":"assistant","session_id":"s1","message":{"model":"m","content":[{"type":"text","text":"hi"}]}}`,
+			want: AssistantMessage{
+				Content:   []ContentBlock{TextBlock{Text: "hi"}},
+				Model:     "m",
+				SessionID: "s1",
+			},
+		},
+		{
+			name: "result with user_message_uuid and user_message_uuids",
+			line: `{"type":"result","subtype":"success","duration_ms":5,"is_error":false,"num_turns":1,"session_id":"s1","result":"ok","user_message_uuid":"um-1","user_message_uuids":["um-1","um-2"]}`,
+			want: ResultMessage{
+				DurationMs:       5,
+				NumTurns:         1,
+				SessionID:        "s1",
+				Result:           "ok",
+				UserMessageUUID:  "um-1",
+				UserMessageUUIDs: []string{"um-1", "um-2"},
+			},
+		},
+		{
+			name: "result without user_message_uuid fields",
+			line: `{"type":"result","subtype":"success","duration_ms":5,"is_error":false,"num_turns":1,"session_id":"s1","result":"ok"}`,
+			want: ResultMessage{
+				DurationMs: 5,
+				NumTurns:   1,
+				SessionID:  "s1",
+				Result:     "ok",
+			},
+		},
+		{
+			name: "stream_event with user_message_uuid and user_message_uuids",
+			line: `{"type":"stream_event","uuid":"u1","session_id":"s1","event":{"type":"message_start"},"user_message_uuid":"um-1","user_message_uuids":["um-1","um-2"]}`,
+			want: StreamEvent{
+				UUID:             "u1",
+				SessionID:        "s1",
+				Event:            json.RawMessage(`{"type":"message_start"}`),
+				UserMessageUUID:  "um-1",
+				UserMessageUUIDs: []string{"um-1", "um-2"},
+			},
+		},
+		{
+			name: "stream_event without user_message_uuid fields",
+			line: `{"type":"stream_event","uuid":"u1","session_id":"s1","event":{"type":"message_start"}}`,
+			want: StreamEvent{
+				UUID:      "u1",
+				SessionID: "s1",
+				Event:     json.RawMessage(`{"type":"message_start"}`),
+			},
+		},
+	})
+}
+
 func TestDecodeLine_MalformedLinesStillError(t *testing.T) {
 	for _, line := range []string{
 		`not json`,
