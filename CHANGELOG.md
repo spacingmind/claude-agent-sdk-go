@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/spacingmind/claude-agent-sdk-go/compare/v0.4.3...v0.4.4) (2026-11-30)
+
+
+### Features
+
+* v0.4.4 catch-up with the Python/TS SDKs ([#35](https://github.com/spacingmind/claude-agent-sdk-go/issues/35)) ([d747efe](https://github.com/spacingmind/claude-agent-sdk-go/commit/d747efe59f5f3fe8b499af1239a05ab3063cd533))
+
 ## [0.4.3](https://github.com/spacingmind/claude-agent-sdk-go/compare/v0.4.2...v0.4.3) (2026-11-16)
 
 
