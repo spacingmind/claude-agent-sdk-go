@@ -390,6 +390,37 @@ func TestClient_WithSandboxNonJSONSettingsError(t *testing.T) {
 	}
 }
 
+func TestClient_WithSandboxUnmergeableSettingsErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		settings string
+	}{
+		{"file path", "/tmp/settings.json"},
+		{"malformed JSON", `{"secret":"topsecret-token"`},
+		{"array", `[1,2,3]`},
+		{"null", `null`},
+		{"string", `"hello"`},
+		{"number", `42`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := New(t.TempDir(), WithSettings(tt.settings), WithSandbox(SandboxSettings{}))
+			if err == nil {
+				t.Fatal("unmergeable settings returned nil error")
+			}
+			if !strings.Contains(err.Error(), "cannot be merged with WithSandbox") {
+				t.Errorf("unexpected error: %v", err)
+			}
+			if strings.Contains(err.Error(), "topsecret-token") {
+				t.Error("error exposed settings secret")
+			}
+		})
+	}
+}
+
 func TestClient_EnableFileCheckpointingEnv(t *testing.T) {
 	// Not parallel: t.Setenv mutates process env.
 	t.Setenv("CLAUDECODE", "1")

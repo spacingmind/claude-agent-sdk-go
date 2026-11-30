@@ -1024,8 +1024,8 @@ func resolveSettings(o *options) (string, error) {
 
 	merged := map[string]json.RawMessage{}
 	if o.settings != "" {
-		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil {
-			return "", fmt.Errorf("claudecode: WithSettings value is not inline JSON (a file path?) and cannot be merged with WithSandbox: %w", err)
+		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil || merged == nil {
+			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox")
 		}
 	}
 
