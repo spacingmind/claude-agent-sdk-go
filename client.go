@@ -164,6 +164,7 @@ type options struct {
 	effort                  string
 	jsonSchema              string
 	env                     []string
+	clientApp               *string
 	hooks                   map[HookEvent][]HookMatcher
 	agents                  map[string]AgentDefinition
 	skills                  *skillsConfig
@@ -456,6 +457,13 @@ func WithEnv(env ...string) Option {
 	return func(o *options) { o.env = env }
 }
 
+// WithClientApp identifies the application using the SDK through
+// CLAUDE_AGENT_SDK_CLIENT_APP. It overrides inherited and WithEnv values;
+// an empty app explicitly sets the variable to an empty value.
+func WithClientApp(app string) Option {
+	return func(o *options) { o.clientApp = &app }
+}
+
 // WithHooks registers hook callbacks per HookEvent. Matchers registered on
 // the same event fire concurrently when the CLI invokes more than one for
 // that event -- callback dispatch already runs each inbound control
@@ -655,17 +663,7 @@ func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocycl
 
 	args := buildArgs(&o)
 
-	// WithEnv merges onto the inherited environment (see buildEnv);
-	// withExtraEnv (test-only) keeps its wholesale-replace semantics.
-	env := o.extraEnv
-	if o.env != nil {
-		caller := o.env
-		if o.enableFileCheckpointing && !hasEnvKey(caller, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") {
-			caller = append([]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true"}, caller...)
-		}
-
-		env = buildEnv(caller)
-	}
+	env := buildSubprocessEnv(&o)
 
 	resolvedCLIPath, err := resolveCLIPath(o.cliPath)
 	if err != nil {
@@ -977,6 +975,25 @@ func effectiveAllowedTools(o *options) []string {
 	}
 
 	return allowed
+}
+
+// buildSubprocessEnv preserves the test-only wholesale environment override
+// unless WithEnv is supplied. SDK options otherwise layer onto inheritance.
+func buildSubprocessEnv(o *options) []string {
+	if o.env == nil && (o.extraEnv != nil || (o.clientApp == nil && !o.enableFileCheckpointing)) {
+		return o.extraEnv
+	}
+
+	caller := make([]string, 0, len(o.env)+2)
+	if o.enableFileCheckpointing && !hasEnvKey(o.env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") {
+		caller = append(caller, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true")
+	}
+	caller = append(caller, o.env...)
+	if o.clientApp != nil {
+		caller = append(caller, "CLAUDE_AGENT_SDK_CLIENT_APP="+*o.clientApp)
+	}
+
+	return buildEnv(caller)
 }
 
 func hasEnvKey(env []string, key string) bool {
