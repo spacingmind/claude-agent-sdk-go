@@ -799,8 +799,8 @@ func TestClient_CanUseToolRoundTripFields(t *testing.T) {
 		t.Fatalf("response 0 perm[1] unexpectedly contains rules: %#v", perm1)
 	}
 
-	if _, present := perm1["destination"]; present {
-		t.Fatalf("response 0 perm[1] unexpectedly contains destination: %#v", perm1)
+	if perm1["destination"] != "session" {
+		t.Fatalf("response 0 perm[1] destination = %#v, want \"session\"", perm1["destination"])
 	}
 
 	inner2, _ := resps[2]["response"].(map[string]any)
