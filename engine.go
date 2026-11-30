@@ -633,6 +633,33 @@ func (c *Client) StopTask(ctx context.Context, taskID string) error {
 	return err
 }
 
+// CancelAsyncMessageResponse is the CLI's cancel_async_message control response.
+type CancelAsyncMessageResponse struct {
+	Cancelled   bool   `json:"cancelled"`
+	MessageUUID string `json:"message_uuid,omitempty"`
+}
+
+// CancelAsyncMessage asks the CLI to drop a queued user message by UUID
+// before execution.
+func (c *Client) CancelAsyncMessage(ctx context.Context, messageUUID string) (*CancelAsyncMessageResponse, error) {
+	resp, err := c.sendControlRequest(ctx, "cancel_async_message", map[string]any{"message_uuid": messageUUID})
+	if err != nil {
+		return nil, err
+	}
+
+	trimmed := bytes.TrimSpace(resp.Response)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return &CancelAsyncMessageResponse{}, nil
+	}
+
+	var out CancelAsyncMessageResponse
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return nil, &CLIJSONDecodeError{Data: string(resp.Response), Err: err}
+	}
+
+	return &out, nil
+}
+
 // McpStatusResponse is the CLI's mcp_status control response.
 type McpStatusResponse struct {
 	MCPServers []McpServerStatus `json:"mcpServers"`

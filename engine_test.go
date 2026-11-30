@@ -516,6 +516,114 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 	}
 }
 
+func TestClient_CancelAsyncMessage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("wire shape", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "capture_stdin", "CLAUDECODE_FAKE_MAX_LINES=1")
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		ctx := context.Background()
+
+		if _, err := c.CancelAsyncMessage(ctx, "msg-123"); err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		var captured []string
+
+		for msg := range c.ReceiveResponse(ctx) {
+			if res, ok := msg.(ResultMessage); ok {
+				if err := json.Unmarshal([]byte(res.Result), &captured); err != nil {
+					t.Fatalf("unmarshal captured stdin: %v", err)
+				}
+
+				break
+			}
+		}
+
+		if len(captured) != 1 {
+			t.Fatalf("captured %d stdin lines, want 1: %q", len(captured), captured)
+		}
+
+		var env struct {
+			Type      string         `json:"type"`
+			RequestID string         `json:"request_id"`
+			Request   map[string]any `json:"request"`
+		}
+		if err := json.Unmarshal([]byte(captured[0]), &env); err != nil {
+			t.Fatalf("captured line not valid JSON: %q", captured[0])
+		}
+
+		if env.Type != "control_request" {
+			t.Fatalf("captured line type = %q, want control_request", env.Type)
+		}
+
+		if env.RequestID == "" {
+			t.Fatal("captured line request_id missing")
+		}
+
+		if sub, _ := env.Request["subtype"].(string); sub != "cancel_async_message" {
+			t.Fatalf("captured request subtype = %q, want cancel_async_message", sub)
+		}
+
+		if got, _ := env.Request["message_uuid"].(string); got != "msg-123" {
+			t.Fatalf("captured request message_uuid = %q, want msg-123", got)
+		}
+	})
+
+	t.Run("response decode", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo",
+			`CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":{"cancelled":true,"message_uuid":"msg-123"}}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		want := &CancelAsyncMessageResponse{Cancelled: true, MessageUUID: "msg-123"}
+		if got == nil || !got.Cancelled || got.MessageUUID != want.MessageUUID {
+			t.Fatalf("CancelAsyncMessage() = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("control error response", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo",
+			`CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":{"__error":"message not found"}}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err == nil || !strings.Contains(err.Error(), "message not found") {
+			t.Fatalf("CancelAsyncMessage() error = %v, want one containing %q", err, "message not found")
+		}
+
+		if got != nil {
+			t.Fatalf("CancelAsyncMessage() response = %#v, want nil on error", got)
+		}
+	})
+}
+
 func TestClient_OutboundControlTimeout(t *testing.T) {
 	t.Parallel()
 
