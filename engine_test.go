@@ -454,6 +454,68 @@ func TestClient_OutboundControlErrorResponse(t *testing.T) {
 	}
 }
 
+func TestClient_SetPermissionModeEffective(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		canned  string
+		want    string
+		wantErr string
+	}{
+		{
+			name:   "mode echoed in control response",
+			canned: `{"set_permission_mode":{"mode":"acceptEdits"}}`,
+			want:   "acceptEdits",
+		},
+		{
+			name:   "empty object response omits mode",
+			canned: `{"set_permission_mode":{}}`,
+			want:   "",
+		},
+		{
+			name:    "control error response",
+			canned:  `{"set_permission_mode":{"__error":"mode rejected"}}`,
+			wantErr: "mode rejected",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := fakeCLIEnvOpts(t, "control_echo", "CLAUDECODE_FAKE_RESPONSES="+tt.canned)
+
+			c, err := New(t.TempDir(), opts...)
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			defer func() { _ = c.Close() }()
+
+			got, err := c.SetPermissionModeEffective(context.Background(), "acceptEdits")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("SetPermissionModeEffective() error = %v, want one containing %q", err, tt.wantErr)
+				}
+
+				if got != "" {
+					t.Fatalf("SetPermissionModeEffective() mode = %q, want empty on error", got)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("SetPermissionModeEffective() error = %v", err)
+			}
+
+			if got != tt.want {
+				t.Fatalf("SetPermissionModeEffective() mode = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestClient_OutboundControlTimeout(t *testing.T) {
 	t.Parallel()
 

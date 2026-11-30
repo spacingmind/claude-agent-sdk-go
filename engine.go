@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -538,8 +539,32 @@ func (c *Client) Interrupt(ctx context.Context) error {
 
 // SetPermissionMode switches the CLI's permission mode mid-session.
 func (c *Client) SetPermissionMode(ctx context.Context, mode string) error {
-	_, err := c.sendControlRequest(ctx, "set_permission_mode", map[string]any{"mode": mode})
+	_, err := c.SetPermissionModeEffective(ctx, mode)
 	return err
+}
+
+// SetPermissionModeEffective switches the CLI's permission mode mid-session
+// and returns the effective mode reported in the CLI's control response
+// ({"mode": "..."}). An empty response body or omitted mode returns "", nil.
+func (c *Client) SetPermissionModeEffective(ctx context.Context, mode string) (string, error) {
+	resp, err := c.sendControlRequest(ctx, "set_permission_mode", map[string]any{"mode": mode})
+	if err != nil {
+		return "", err
+	}
+
+	trimmed := bytes.TrimSpace(resp.Response)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return "", nil
+	}
+
+	var out struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return "", &CLIJSONDecodeError{Data: string(resp.Response), Err: err}
+	}
+
+	return out.Mode, nil
 }
 
 // SetModel switches the model mid-session. A nil model resets to the
