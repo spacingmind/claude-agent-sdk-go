@@ -1041,9 +1041,10 @@ func QueryOnce(ctx context.Context, worktreePath, text string, updates chan<- Me
 }
 
 type wireUserTurn struct {
-	Type      string          `json:"type"`
-	SessionID string          `json:"session_id,omitempty"`
-	Message   wireUserContent `json:"message"`
+	IsSynthetic bool            `json:"isSynthetic,omitempty"`
+	Type        string          `json:"type"`
+	SessionID   string          `json:"session_id,omitempty"`
+	Message     wireUserContent `json:"message"`
 }
 
 // wireUserContent is the message of a user turn. Content is a string for a
