@@ -39,7 +39,7 @@ type PermissionUpdate struct {
 	Behavior    string                // "allow" | "deny" | "ask"; rules-variants only
 	Mode        string                // setMode only
 	Directories []string              // addDirectories/removeDirectories only
-	Destination string                // optional on every variant
+	Destination string                // defaults to "session" when empty on every variant
 }
 
 // MarshalJSON emits only the fields relevant to Type, mirroring the
@@ -67,7 +67,9 @@ func (u PermissionUpdate) MarshalJSON() ([]byte, error) {
 		m["directories"] = u.Directories
 	}
 
-	if u.Destination != "" {
+	if u.Destination == "" {
+		m["destination"] = "session"
+	} else {
 		m["destination"] = u.Destination
 	}
 
