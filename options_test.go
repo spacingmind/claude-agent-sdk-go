@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"syscall"
@@ -394,15 +395,16 @@ func TestClient_WithSandboxUnmergeableSettingsErrors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		settings string
+		name        string
+		settings    string
+		wantJSONErr bool
 	}{
-		{"file path", "/tmp/settings.json"},
-		{"malformed JSON", `{"secret":"topsecret-token"`},
-		{"array", `[1,2,3]`},
-		{"null", `null`},
-		{"string", `"hello"`},
-		{"number", `42`},
+		{"file path", "/tmp/settings.json", true},
+		{"malformed JSON", `{"secret":"topsecret-token"`, true},
+		{"array", `[1,2,3]`, true},
+		{"null", `null`, false},
+		{"string", `"hello"`, true},
+		{"number", `42`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -416,6 +418,12 @@ func TestClient_WithSandboxUnmergeableSettingsErrors(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), "topsecret-token") {
 				t.Error("error exposed settings secret")
+			}
+
+			var syntaxErr *json.SyntaxError
+			var typeErr *json.UnmarshalTypeError
+			if gotChain := errors.As(err, &syntaxErr) || errors.As(err, &typeErr); gotChain != tt.wantJSONErr {
+				t.Errorf("wrapped json error chain = %v, want %v (err: %v)", gotChain, tt.wantJSONErr, err)
 			}
 		})
 	}
@@ -517,7 +525,7 @@ func TestBuildSubprocessEnv(t *testing.T) {
 		opts options
 		want map[string]string
 	}{
-		{name: "checkpointing alone", opts: options{enableFileCheckpointing: true}, want: map[string]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true", "CLAUDE_CODE_ENTRYPOINT": "sdk-go"}},
+		{name: "checkpointing alone inherits unchanged", opts: options{enableFileCheckpointing: true}, want: map[string]string{}},
 		{name: "wholesale override", opts: options{extraEnv: []string{"ONLY=value"}}, want: map[string]string{"ONLY": "value"}},
 		{name: "wholesale override with SDK options", opts: options{extraEnv: []string{"ONLY=value"}, clientApp: new("app"), enableFileCheckpointing: true}, want: map[string]string{"ONLY": "value"}},
 		{name: "WithEnv overrides wholesale override", opts: options{extraEnv: []string{"ONLY=value"}, env: []string{"CALLER=value"}, clientApp: new("app")}, want: map[string]string{"CALLER": "value", "CLAUDE_AGENT_SDK_CLIENT_APP": "app", "CLAUDE_CODE_ENTRYPOINT": "sdk-go"}},

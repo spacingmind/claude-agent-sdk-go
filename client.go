@@ -978,9 +978,12 @@ func effectiveAllowedTools(o *options) []string {
 }
 
 // buildSubprocessEnv preserves the test-only wholesale environment override
-// unless WithEnv is supplied. SDK options otherwise layer onto inheritance.
+// and the legacy pure-inheritance path (no WithEnv and no WithClientApp:
+// the subprocess inherits the process environment unchanged, including the
+// quirk that WithEnableFileCheckpointing alone sets no variable). SDK
+// options otherwise layer onto inheritance via buildEnv.
 func buildSubprocessEnv(o *options) []string {
-	if o.env == nil && (o.extraEnv != nil || (o.clientApp == nil && !o.enableFileCheckpointing)) {
+	if o.env == nil && (o.extraEnv != nil || o.clientApp == nil) {
 		return o.extraEnv
 	}
 
@@ -1024,7 +1027,10 @@ func resolveSettings(o *options) (string, error) {
 
 	merged := map[string]json.RawMessage{}
 	if o.settings != "" {
-		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil || merged == nil {
+		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil {
+			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox: %w", err)
+		}
+		if merged == nil {
 			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox")
 		}
 	}

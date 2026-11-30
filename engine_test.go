@@ -460,34 +460,40 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		request    string
 		canned     string
 		want       string
 		wantErr    string
 		wantDecErr bool
 	}{
 		{
-			name:   "mode echoed in control response",
-			canned: `{"set_permission_mode":{"mode":"acceptEdits"}}`,
-			want:   "acceptEdits",
+			name:    "effective mode from control response differs from request",
+			request: "default",
+			canned:  `{"set_permission_mode":{"mode":"acceptEdits"}}`,
+			want:    "acceptEdits",
 		},
 		{
-			name:   "empty object response omits mode",
-			canned: `{"set_permission_mode":{}}`,
-			want:   "",
+			name:    "empty object response omits mode",
+			request: "default",
+			canned:  `{"set_permission_mode":{}}`,
+			want:    "",
 		},
 		{
-			name:   "null response body",
-			canned: `{"set_permission_mode":null}`,
-			want:   "",
+			name:    "null response body",
+			request: "default",
+			canned:  `{"set_permission_mode":null}`,
+			want:    "",
 		},
 		{
 			name:       "malformed response mode type",
+			request:    "default",
 			canned:     `{"set_permission_mode":{"mode":42}}`,
 			wantErr:    "cannot unmarshal",
 			wantDecErr: true,
 		},
 		{
 			name:    "control error response",
+			request: "default",
 			canned:  `{"set_permission_mode":{"__error":"mode rejected"}}`,
 			wantErr: "mode rejected",
 		},
@@ -505,7 +511,7 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 			}
 			defer func() { _ = c.Close() }()
 
-			got, err := c.SetPermissionModeEffective(context.Background(), "acceptEdits")
+			got, err := c.SetPermissionModeEffective(context.Background(), tt.request)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("SetPermissionModeEffective() error = %v, want one containing %q", err, tt.wantErr)
