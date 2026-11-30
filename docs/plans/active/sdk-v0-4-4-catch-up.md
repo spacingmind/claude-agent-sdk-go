@@ -54,11 +54,14 @@ Catch up `claude-agent-sdk-go` with recent Claude Code CLI and upstream Python/T
 ## Progress
 
 - [x] Spec written and committed before code.
-- [ ] Item 1, 2, 5, 6 implemented (`peer-codex`).
-- [ ] Item 3, 4 implemented (`peer-glm`).
-- [ ] Diffs reviewed, integrated, and verified (`go build`, `go test -race`, `go vet`, `gofmt`).
+- [x] Item 1, 2, 5, 6 implemented (`peer-codex` under the prior Antigravity Lead).
+- [x] Item 3, 4 implemented (`peer-glm` under the prior Antigravity Lead).
+- [x] Diffs reviewed, integrated, and verified (`go build`, `go test -race`, `go vet`, `gofmt`). GLM Lead re-review added the missing named-test cases (empty/null response body and `*CLIJSONDecodeError` malformed-payload cases for `SetPermissionModeEffective`; empty response body case for `CancelAsyncMessage`) and mutation-checked items 1, 2, and 6 locally (reverting each fix makes its named test fail).
 - [ ] Fresh wire-compatibility review completed and P1/P2 fixed.
 
 ## Validation
 
-_To be filled in after verification._
+- `go build ./...` — clean.
+- `go test -race ./...` — `ok github.com/spacingmind/claude-agent-sdk-go` (all named tests present: `TestPermissionUpdateMarshalDestination` + variant tests, `TestClient_QuerySyntheticWireShape`, `TestClient_SetPermissionModeEffective`, `TestDecodeLine_UserMessageUUIDs`, `TestClient_CancelAsyncMessage`, `TestClient_WithClientAppEnv`, `TestClient_WithSandboxUnmergeableSettingsErrors`, plus `TestClient_CanUseToolRoundTripFields` updated).
+- `go vet ./...` — clean. `gofmt -l .` — empty.
+- Mutation checks (local, pre-review): removing the `destination` default fails `TestPermissionUpdateMarshalDestination` (7 subtests) and `TestClient_CanUseToolRoundTripFields`; dropping `IsSynthetic: true` fails `TestClient_QuerySyntheticWireShape`; removing the `merged == nil` guard panics in `TestClient_WithSandboxUnmergeableSettingsErrors/null`.

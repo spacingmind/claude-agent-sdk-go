@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -458,10 +459,11 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		canned  string
-		want    string
-		wantErr string
+		name       string
+		canned     string
+		want       string
+		wantErr    string
+		wantDecErr bool
 	}{
 		{
 			name:   "mode echoed in control response",
@@ -472,6 +474,17 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 			name:   "empty object response omits mode",
 			canned: `{"set_permission_mode":{}}`,
 			want:   "",
+		},
+		{
+			name:   "null response body",
+			canned: `{"set_permission_mode":null}`,
+			want:   "",
+		},
+		{
+			name:       "malformed response mode type",
+			canned:     `{"set_permission_mode":{"mode":42}}`,
+			wantErr:    "cannot unmarshal",
+			wantDecErr: true,
 		},
 		{
 			name:    "control error response",
@@ -496,6 +509,11 @@ func TestClient_SetPermissionModeEffective(t *testing.T) {
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("SetPermissionModeEffective() error = %v, want one containing %q", err, tt.wantErr)
+				}
+
+				var decErr *CLIJSONDecodeError
+				if tt.wantDecErr && !errors.As(err, &decErr) {
+					t.Fatalf("SetPermissionModeEffective() error = %T (%v), want *CLIJSONDecodeError", err, err)
 				}
 
 				if got != "" {
@@ -598,6 +616,27 @@ func TestClient_CancelAsyncMessage(t *testing.T) {
 		want := &CancelAsyncMessageResponse{Cancelled: true, MessageUUID: "msg-123"}
 		if got == nil || !got.Cancelled || got.MessageUUID != want.MessageUUID {
 			t.Fatalf("CancelAsyncMessage() = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("empty response body", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo", `CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":null}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		if got == nil || got.Cancelled || got.MessageUUID != "" {
+			t.Fatalf("CancelAsyncMessage() = %#v, want zero-value response", got)
 		}
 	})
 
