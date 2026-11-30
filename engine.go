@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -538,8 +539,32 @@ func (c *Client) Interrupt(ctx context.Context) error {
 
 // SetPermissionMode switches the CLI's permission mode mid-session.
 func (c *Client) SetPermissionMode(ctx context.Context, mode string) error {
-	_, err := c.sendControlRequest(ctx, "set_permission_mode", map[string]any{"mode": mode})
+	_, err := c.SetPermissionModeEffective(ctx, mode)
 	return err
+}
+
+// SetPermissionModeEffective switches the CLI's permission mode mid-session
+// and returns the effective mode reported in the CLI's control response
+// ({"mode": "..."}). An empty response body or omitted mode returns "", nil.
+func (c *Client) SetPermissionModeEffective(ctx context.Context, mode string) (string, error) {
+	resp, err := c.sendControlRequest(ctx, "set_permission_mode", map[string]any{"mode": mode})
+	if err != nil {
+		return "", err
+	}
+
+	trimmed := bytes.TrimSpace(resp.Response)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return "", nil
+	}
+
+	var out struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return "", &CLIJSONDecodeError{Data: string(resp.Response), Err: err}
+	}
+
+	return out.Mode, nil
 }
 
 // SetModel switches the model mid-session. A nil model resets to the
@@ -606,6 +631,33 @@ func (c *Client) ToggleMCPServer(ctx context.Context, serverName string, enabled
 func (c *Client) StopTask(ctx context.Context, taskID string) error {
 	_, err := c.sendControlRequest(ctx, "stop_task", map[string]any{"task_id": taskID})
 	return err
+}
+
+// CancelAsyncMessageResponse is the CLI's cancel_async_message control response.
+type CancelAsyncMessageResponse struct {
+	Cancelled   bool   `json:"cancelled"`
+	MessageUUID string `json:"message_uuid,omitempty"`
+}
+
+// CancelAsyncMessage asks the CLI to drop a queued user message by UUID
+// before execution.
+func (c *Client) CancelAsyncMessage(ctx context.Context, messageUUID string) (*CancelAsyncMessageResponse, error) {
+	resp, err := c.sendControlRequest(ctx, "cancel_async_message", map[string]any{"message_uuid": messageUUID})
+	if err != nil {
+		return nil, err
+	}
+
+	trimmed := bytes.TrimSpace(resp.Response)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return &CancelAsyncMessageResponse{}, nil
+	}
+
+	var out CancelAsyncMessageResponse
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return nil, &CLIJSONDecodeError{Data: string(resp.Response), Err: err}
+	}
+
+	return &out, nil
 }
 
 // McpStatusResponse is the CLI's mcp_status control response.

@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -454,6 +455,220 @@ func TestClient_OutboundControlErrorResponse(t *testing.T) {
 	}
 }
 
+func TestClient_SetPermissionModeEffective(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		request    string
+		canned     string
+		want       string
+		wantErr    string
+		wantDecErr bool
+	}{
+		{
+			name:    "effective mode from control response differs from request",
+			request: "default",
+			canned:  `{"set_permission_mode":{"mode":"acceptEdits"}}`,
+			want:    "acceptEdits",
+		},
+		{
+			name:    "empty object response omits mode",
+			request: "default",
+			canned:  `{"set_permission_mode":{}}`,
+			want:    "",
+		},
+		{
+			name:    "null response body",
+			request: "default",
+			canned:  `{"set_permission_mode":null}`,
+			want:    "",
+		},
+		{
+			name:       "malformed response mode type",
+			request:    "default",
+			canned:     `{"set_permission_mode":{"mode":42}}`,
+			wantErr:    "cannot unmarshal",
+			wantDecErr: true,
+		},
+		{
+			name:    "control error response",
+			request: "default",
+			canned:  `{"set_permission_mode":{"__error":"mode rejected"}}`,
+			wantErr: "mode rejected",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := fakeCLIEnvOpts(t, "control_echo", "CLAUDECODE_FAKE_RESPONSES="+tt.canned)
+
+			c, err := New(t.TempDir(), opts...)
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			defer func() { _ = c.Close() }()
+
+			got, err := c.SetPermissionModeEffective(context.Background(), tt.request)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("SetPermissionModeEffective() error = %v, want one containing %q", err, tt.wantErr)
+				}
+
+				var decErr *CLIJSONDecodeError
+				if tt.wantDecErr && !errors.As(err, &decErr) {
+					t.Fatalf("SetPermissionModeEffective() error = %T (%v), want *CLIJSONDecodeError", err, err)
+				}
+
+				if got != "" {
+					t.Fatalf("SetPermissionModeEffective() mode = %q, want empty on error", got)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("SetPermissionModeEffective() error = %v", err)
+			}
+
+			if got != tt.want {
+				t.Fatalf("SetPermissionModeEffective() mode = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClient_CancelAsyncMessage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("wire shape", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "capture_stdin", "CLAUDECODE_FAKE_MAX_LINES=1")
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		ctx := context.Background()
+
+		if _, err := c.CancelAsyncMessage(ctx, "msg-123"); err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		var captured []string
+
+		for msg := range c.ReceiveResponse(ctx) {
+			if res, ok := msg.(ResultMessage); ok {
+				if err := json.Unmarshal([]byte(res.Result), &captured); err != nil {
+					t.Fatalf("unmarshal captured stdin: %v", err)
+				}
+
+				break
+			}
+		}
+
+		if len(captured) != 1 {
+			t.Fatalf("captured %d stdin lines, want 1: %q", len(captured), captured)
+		}
+
+		var env struct {
+			Type      string         `json:"type"`
+			RequestID string         `json:"request_id"`
+			Request   map[string]any `json:"request"`
+		}
+		if err := json.Unmarshal([]byte(captured[0]), &env); err != nil {
+			t.Fatalf("captured line not valid JSON: %q", captured[0])
+		}
+
+		if env.Type != "control_request" {
+			t.Fatalf("captured line type = %q, want control_request", env.Type)
+		}
+
+		if env.RequestID == "" {
+			t.Fatal("captured line request_id missing")
+		}
+
+		if sub, _ := env.Request["subtype"].(string); sub != "cancel_async_message" {
+			t.Fatalf("captured request subtype = %q, want cancel_async_message", sub)
+		}
+
+		if got, _ := env.Request["message_uuid"].(string); got != "msg-123" {
+			t.Fatalf("captured request message_uuid = %q, want msg-123", got)
+		}
+	})
+
+	t.Run("response decode", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo",
+			`CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":{"cancelled":true,"message_uuid":"msg-123"}}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		want := &CancelAsyncMessageResponse{Cancelled: true, MessageUUID: "msg-123"}
+		if got == nil || !got.Cancelled || got.MessageUUID != want.MessageUUID {
+			t.Fatalf("CancelAsyncMessage() = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("empty response body", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo", `CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":null}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err != nil {
+			t.Fatalf("CancelAsyncMessage() error = %v", err)
+		}
+
+		if got == nil || got.Cancelled || got.MessageUUID != "" {
+			t.Fatalf("CancelAsyncMessage() = %#v, want zero-value response", got)
+		}
+	})
+
+	t.Run("control error response", func(t *testing.T) {
+		t.Parallel()
+
+		opts := fakeCLIEnvOpts(t, "control_echo",
+			`CLAUDECODE_FAKE_RESPONSES={"cancel_async_message":{"__error":"message not found"}}`)
+
+		c, err := New(t.TempDir(), opts...)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		defer func() { _ = c.Close() }()
+
+		got, err := c.CancelAsyncMessage(context.Background(), "msg-123")
+		if err == nil || !strings.Contains(err.Error(), "message not found") {
+			t.Fatalf("CancelAsyncMessage() error = %v, want one containing %q", err, "message not found")
+		}
+
+		if got != nil {
+			t.Fatalf("CancelAsyncMessage() response = %#v, want nil on error", got)
+		}
+	})
+}
+
 func TestClient_OutboundControlTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -629,8 +844,8 @@ func TestClient_CanUseToolRoundTripFields(t *testing.T) {
 		t.Fatalf("response 0 perm[1] unexpectedly contains rules: %#v", perm1)
 	}
 
-	if _, present := perm1["destination"]; present {
-		t.Fatalf("response 0 perm[1] unexpectedly contains destination: %#v", perm1)
+	if perm1["destination"] != "session" {
+		t.Fatalf("response 0 perm[1] destination = %#v, want \"session\"", perm1["destination"])
 	}
 
 	inner2, _ := resps[2]["response"].(map[string]any)

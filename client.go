@@ -164,6 +164,7 @@ type options struct {
 	effort                  string
 	jsonSchema              string
 	env                     []string
+	clientApp               *string
 	hooks                   map[HookEvent][]HookMatcher
 	agents                  map[string]AgentDefinition
 	skills                  *skillsConfig
@@ -456,6 +457,13 @@ func WithEnv(env ...string) Option {
 	return func(o *options) { o.env = env }
 }
 
+// WithClientApp identifies the application using the SDK through
+// CLAUDE_AGENT_SDK_CLIENT_APP. It overrides inherited and WithEnv values;
+// an empty app explicitly sets the variable to an empty value.
+func WithClientApp(app string) Option {
+	return func(o *options) { o.clientApp = &app }
+}
+
 // WithHooks registers hook callbacks per HookEvent. Matchers registered on
 // the same event fire concurrently when the CLI invokes more than one for
 // that event -- callback dispatch already runs each inbound control
@@ -620,7 +628,7 @@ type Client struct {
 // autonomous run can opt in explicitly with
 // WithPermissionMode("bypassPermissions") and/or
 // WithPermissionPolicy(AutoApprovePolicy{}).
-func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocyclo,funlen  // sequential construction steps (options, binary resolution, spawn, initialize handshake), not nested branching
+func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocyclo  // sequential construction steps (options, binary resolution, spawn, initialize handshake), not nested branching
 	o := options{
 		permissionMode:   "default",
 		permissionPolicy: AutoDenyPolicy{},
@@ -655,17 +663,7 @@ func New(worktreePath string, opts ...Option) (*Client, error) { //nolint:gocycl
 
 	args := buildArgs(&o)
 
-	// WithEnv merges onto the inherited environment (see buildEnv);
-	// withExtraEnv (test-only) keeps its wholesale-replace semantics.
-	env := o.extraEnv
-	if o.env != nil {
-		caller := o.env
-		if o.enableFileCheckpointing && !hasEnvKey(caller, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") {
-			caller = append([]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true"}, caller...)
-		}
-
-		env = buildEnv(caller)
-	}
+	env := buildSubprocessEnv(&o)
 
 	resolvedCLIPath, err := resolveCLIPath(o.cliPath)
 	if err != nil {
@@ -979,6 +977,29 @@ func effectiveAllowedTools(o *options) []string {
 	return allowed
 }
 
+// buildSubprocessEnv preserves the test-only wholesale environment override
+// and the legacy pure-inheritance path (no WithEnv and no WithClientApp:
+// the subprocess inherits the process environment unchanged, including the
+// quirk that WithEnableFileCheckpointing alone sets no variable). SDK
+// options otherwise layer onto inheritance via buildEnv.
+func buildSubprocessEnv(o *options) []string {
+	if o.env == nil && (o.extraEnv != nil || o.clientApp == nil) {
+		return o.extraEnv
+	}
+
+	caller := make([]string, 0, len(o.env)+2)
+	if o.enableFileCheckpointing && !hasEnvKey(o.env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING") {
+		caller = append(caller, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true")
+	}
+
+	caller = append(caller, o.env...)
+	if o.clientApp != nil {
+		caller = append(caller, "CLAUDE_AGENT_SDK_CLIENT_APP="+*o.clientApp)
+	}
+
+	return buildEnv(caller)
+}
+
 func hasEnvKey(env []string, key string) bool {
 	for _, kv := range env {
 		if strings.HasPrefix(kv, key+"=") {
@@ -1008,7 +1029,11 @@ func resolveSettings(o *options) (string, error) {
 	merged := map[string]json.RawMessage{}
 	if o.settings != "" {
 		if err := json.Unmarshal([]byte(o.settings), &merged); err != nil {
-			return "", fmt.Errorf("claudecode: WithSettings value is not inline JSON (a file path?) and cannot be merged with WithSandbox: %w", err)
+			return "", fmt.Errorf("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox: %w", err)
+		}
+
+		if merged == nil {
+			return "", errors.New("claudecode: WithSettings value must be an inline JSON object and cannot be merged with WithSandbox")
 		}
 	}
 
@@ -1041,9 +1066,10 @@ func QueryOnce(ctx context.Context, worktreePath, text string, updates chan<- Me
 }
 
 type wireUserTurn struct {
-	Type      string          `json:"type"`
-	SessionID string          `json:"session_id,omitempty"`
-	Message   wireUserContent `json:"message"`
+	IsSynthetic bool            `json:"isSynthetic,omitempty"`
+	Type        string          `json:"type"`
+	SessionID   string          `json:"session_id,omitempty"`
+	Message     wireUserContent `json:"message"`
 }
 
 // wireUserContent is the message of a user turn. Content is a string for a

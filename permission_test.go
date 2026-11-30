@@ -50,7 +50,7 @@ func TestPermissionUpdateMarshalRulesVariants(t *testing.T) {
 		}
 
 		m := marshalUpdate(t, u)
-		assertKeys(t, m, map[string]any{"type": typ, "behavior": "allow"}, "mode", "directories", "destination", "ruleContent")
+		assertKeys(t, m, map[string]any{"type": typ, "behavior": "allow", "destination": "session"}, "mode", "directories", "ruleContent")
 
 		rules, _ := m["rules"].([]any)
 		if len(rules) != 1 {
@@ -92,7 +92,7 @@ func TestPermissionUpdateMarshalSetMode(t *testing.T) {
 	}
 
 	m := marshalUpdate(t, u)
-	assertKeys(t, m, map[string]any{"type": "setMode", "mode": "plan"}, "rules", "behavior", "directories", "destination")
+	assertKeys(t, m, map[string]any{"type": "setMode", "mode": "plan", "destination": "session"}, "rules", "behavior", "directories")
 }
 
 func TestPermissionUpdateMarshalDirectoriesVariants(t *testing.T) {
@@ -108,7 +108,7 @@ func TestPermissionUpdateMarshalDirectoriesVariants(t *testing.T) {
 		}
 
 		m := marshalUpdate(t, u)
-		assertKeys(t, m, map[string]any{"type": typ}, "mode", "behavior", "rules", "destination")
+		assertKeys(t, m, map[string]any{"type": typ, "destination": "session"}, "mode", "behavior", "rules")
 
 		dirs, errJSON := m["directories"].([]any)
 		if !errJSON || len(dirs) != 2 || dirs[0] != "/a" || dirs[1] != "/b" {
@@ -120,21 +120,22 @@ func TestPermissionUpdateMarshalDirectoriesVariants(t *testing.T) {
 func TestPermissionUpdateMarshalDestination(t *testing.T) {
 	t.Parallel()
 
-	cases := []PermissionUpdate{
-		{Type: "addRules", Rules: []PermissionRuleValue{{ToolName: "Bash"}}, Behavior: "deny", Destination: "userSettings"},
-		{Type: "setMode", Mode: "acceptEdits", Destination: "localSettings"},
-		{Type: "removeDirectories", Directories: []string{"/tmp"}, Destination: "session"},
-	}
+	for _, typ := range []string{"addRules", "replaceRules", "removeRules", "setMode", "addDirectories", "removeDirectories"} {
+		t.Run(typ, func(t *testing.T) {
+			for _, destination := range []string{"", "session", "userSettings", "localSettings"} {
+				t.Run("destination="+destination, func(t *testing.T) {
+					m := marshalUpdate(t, PermissionUpdate{Type: typ, Destination: destination})
 
-	for _, u := range cases {
-		m := marshalUpdate(t, u)
-		if m["destination"] != u.Destination {
-			t.Fatalf("destination = %#v, want %q (full: %v)", m["destination"], u.Destination, m)
-		}
-	}
+					want := destination
+					if want == "" {
+						want = "session"
+					}
 
-	noDest := marshalUpdate(t, PermissionUpdate{Type: "setMode", Mode: "default"})
-	assertKeys(t, noDest, map[string]any{"type": "setMode", "mode": "default"}, "destination")
+					assertKeys(t, m, map[string]any{"destination": want})
+				})
+			}
+		})
+	}
 }
 
 func TestPermissionUpdateMarshalUnknownType(t *testing.T) {

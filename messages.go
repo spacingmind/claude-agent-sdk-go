@@ -33,6 +33,9 @@ type AssistantMessage struct {
 	Model      string
 	SessionID  string
 	StopReason string
+
+	UserMessageUUID  string
+	UserMessageUUIDs []string
 }
 
 func (AssistantMessage) isMessage() {}
@@ -64,6 +67,9 @@ type ResultMessage struct {
 	TerminalReason    string
 	StructuredOutput  json.RawMessage
 	UUID              string
+
+	UserMessageUUID  string
+	UserMessageUUIDs []string
 }
 
 func (ResultMessage) isMessage() {}
@@ -100,6 +106,9 @@ type StreamEvent struct {
 	SessionID       string
 	Event           json.RawMessage
 	ParentToolUseID string
+
+	UserMessageUUID  string
+	UserMessageUUIDs []string
 }
 
 func (StreamEvent) isMessage() {}
@@ -540,8 +549,10 @@ func decodeHookEvent(raw []byte, subtype string) (any, error) {
 
 func decodeAssistantMessage(raw []byte) (any, error) {
 	var w struct {
-		SessionID string `json:"session_id"`
-		Message   struct {
+		SessionID        string   `json:"session_id"`
+		UserMessageUUID  string   `json:"user_message_uuid"`
+		UserMessageUUIDs []string `json:"user_message_uuids"`
+		Message          struct {
 			Model      string            `json:"model"`
 			StopReason string            `json:"stop_reason"`
 			Content    []json.RawMessage `json:"content"`
@@ -557,10 +568,12 @@ func decodeAssistantMessage(raw []byte) (any, error) {
 	}
 
 	return AssistantMessage{
-		Content:    blocks,
-		Model:      w.Message.Model,
-		SessionID:  w.SessionID,
-		StopReason: w.Message.StopReason,
+		Content:          blocks,
+		Model:            w.Message.Model,
+		SessionID:        w.SessionID,
+		StopReason:       w.Message.StopReason,
+		UserMessageUUID:  w.UserMessageUUID,
+		UserMessageUUIDs: w.UserMessageUUIDs,
 	}, nil
 }
 
@@ -598,20 +611,24 @@ func decodeUserMessage(raw []byte) (any, error) {
 
 func decodeStreamEvent(raw []byte) (any, error) {
 	var w struct {
-		UUID            string          `json:"uuid"`
-		SessionID       string          `json:"session_id"`
-		Event           json.RawMessage `json:"event"`
-		ParentToolUseID string          `json:"parent_tool_use_id"`
+		UUID             string          `json:"uuid"`
+		SessionID        string          `json:"session_id"`
+		UserMessageUUID  string          `json:"user_message_uuid"`
+		UserMessageUUIDs []string        `json:"user_message_uuids"`
+		Event            json.RawMessage `json:"event"`
+		ParentToolUseID  string          `json:"parent_tool_use_id"`
 	}
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return nil, err
 	}
 
 	return StreamEvent{
-		UUID:            w.UUID,
-		SessionID:       w.SessionID,
-		Event:           w.Event,
-		ParentToolUseID: w.ParentToolUseID,
+		UUID:             w.UUID,
+		SessionID:        w.SessionID,
+		Event:            w.Event,
+		ParentToolUseID:  w.ParentToolUseID,
+		UserMessageUUID:  w.UserMessageUUID,
+		UserMessageUUIDs: w.UserMessageUUIDs,
 	}, nil
 }
 
@@ -748,6 +765,8 @@ func decodeResultMessage(raw []byte) (any, error) {
 		TerminalReason    string                `json:"terminal_reason"`
 		StructuredOutput  json.RawMessage       `json:"structured_output"`
 		UUID              string                `json:"uuid"`
+		UserMessageUUID   string                `json:"user_message_uuid"`
+		UserMessageUUIDs  []string              `json:"user_message_uuids"`
 	}
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return nil, err
@@ -770,6 +789,8 @@ func decodeResultMessage(raw []byte) (any, error) {
 		TerminalReason:    w.TerminalReason,
 		StructuredOutput:  w.StructuredOutput,
 		UUID:              w.UUID,
+		UserMessageUUID:   w.UserMessageUUID,
+		UserMessageUUIDs:  w.UserMessageUUIDs,
 	}, nil
 }
 

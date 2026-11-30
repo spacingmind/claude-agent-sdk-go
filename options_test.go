@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"syscall"
@@ -390,6 +391,50 @@ func TestClient_WithSandboxNonJSONSettingsError(t *testing.T) {
 	}
 }
 
+func TestClient_WithSandboxUnmergeableSettingsErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		settings    string
+		wantJSONErr bool
+	}{
+		{"file path", "/tmp/settings.json", true},
+		{"malformed JSON", `{"secret":"topsecret-token"`, true},
+		{"array", `[1,2,3]`, true},
+		{"null", `null`, false},
+		{"string", `"hello"`, true},
+		{"number", `42`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := New(t.TempDir(), WithSettings(tt.settings), WithSandbox(SandboxSettings{}))
+			if err == nil {
+				t.Fatal("unmergeable settings returned nil error")
+			}
+
+			if !strings.Contains(err.Error(), "cannot be merged with WithSandbox") {
+				t.Errorf("unexpected error: %v", err)
+			}
+
+			if strings.Contains(err.Error(), "topsecret-token") {
+				t.Error("error exposed settings secret")
+			}
+
+			var syntaxErr *json.SyntaxError
+
+			var typeErr *json.UnmarshalTypeError
+
+			gotChain := errors.As(err, &syntaxErr) || errors.As(err, &typeErr)
+			if gotChain != tt.wantJSONErr {
+				t.Errorf("wrapped json error chain = %v, want %v (err: %v)", gotChain, tt.wantJSONErr, err)
+			}
+		})
+	}
+}
+
 func TestClient_EnableFileCheckpointingEnv(t *testing.T) {
 	// Not parallel: t.Setenv mutates process env.
 	t.Setenv("CLAUDECODE", "1")
@@ -426,6 +471,92 @@ func TestClient_EnableFileCheckpointingEnv(t *testing.T) {
 	envMap2 := envMapOf(gotEnv2)
 	if envMap2["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"] != "custom" {
 		t.Errorf("caller override lost: %q, want custom", envMap2["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"])
+	}
+}
+
+func TestClient_WithClientAppEnv(t *testing.T) {
+	// Not parallel: inherited values exercise precedence over process env.
+	t.Setenv("CLAUDE_AGENT_SDK_CLIENT_APP", "inherited-app")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "inherited-entrypoint")
+	t.Setenv("CLAUDECODE", "1")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		app   string
+		extra []string
+	}{
+		{name: "with env", app: "smind/0.1.0"},
+		{name: "overrides env", app: "smind/0.1.0", extra: []string{"CLAUDE_AGENT_SDK_CLIENT_APP=from-env"}},
+		{name: "explicit empty", app: "", extra: []string{"CLAUDE_AGENT_SDK_CLIENT_APP=from-env"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			caller := append([]string{"CLAUDECODE_FAKE_CLI=1", "CLAUDECODE_FAKE_SCENARIO=capture"}, tt.extra...)
+			_, env := captureSpawn(t, []Option{WithCLIPath(self), WithClientApp(tt.app), WithEnv(caller...)})
+
+			m := envMapOf(env)
+			if got, ok := m["CLAUDE_AGENT_SDK_CLIENT_APP"]; !ok || got != tt.app {
+				t.Errorf("client app = %q (present %v), want %q", got, ok, tt.app)
+			}
+
+			if m["CLAUDE_CODE_ENTRYPOINT"] != "sdk-go" {
+				t.Errorf("entrypoint = %q, want sdk-go", m["CLAUDE_CODE_ENTRYPOINT"])
+			}
+
+			if _, ok := m["CLAUDECODE"]; ok {
+				t.Error("inherited CLAUDECODE was not stripped")
+			}
+		})
+	}
+
+	t.Run("without WithEnv", func(t *testing.T) {
+		o := options{}
+		WithClientApp("smind/0.1.0")(&o)
+
+		m := envMapOf(buildSubprocessEnv(&o))
+		if m["CLAUDE_AGENT_SDK_CLIENT_APP"] != "smind/0.1.0" || m["CLAUDE_CODE_ENTRYPOINT"] != "sdk-go" {
+			t.Errorf("unexpected app or entrypoint: app=%q entrypoint=%q", m["CLAUDE_AGENT_SDK_CLIENT_APP"], m["CLAUDE_CODE_ENTRYPOINT"])
+		}
+
+		if _, ok := m["CLAUDECODE"]; ok {
+			t.Error("inherited CLAUDECODE was not stripped")
+		}
+	})
+}
+
+func TestBuildSubprocessEnv(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts options
+		want map[string]string
+	}{
+		{name: "checkpointing alone inherits unchanged", opts: options{enableFileCheckpointing: true}, want: map[string]string{}},
+		{name: "wholesale override", opts: options{extraEnv: []string{"ONLY=value"}}, want: map[string]string{"ONLY": "value"}},
+		{name: "wholesale override with SDK options", opts: options{extraEnv: []string{"ONLY=value"}, clientApp: new("app"), enableFileCheckpointing: true}, want: map[string]string{"ONLY": "value"}},
+		{name: "WithEnv overrides wholesale override", opts: options{extraEnv: []string{"ONLY=value"}, env: []string{"CALLER=value"}, clientApp: new("app")}, want: map[string]string{"CALLER": "value", "CLAUDE_AGENT_SDK_CLIENT_APP": "app", "CLAUDE_CODE_ENTRYPOINT": "sdk-go"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := buildSubprocessEnv(&tt.opts)
+			m := envMapOf(env)
+
+			for key, want := range tt.want {
+				if got, ok := m[key]; !ok || got != want {
+					t.Errorf("%s = %q (present %v), want %q", key, got, ok, want)
+				}
+			}
+
+			if tt.opts.env == nil && tt.opts.extraEnv != nil && len(env) != len(tt.opts.extraEnv) {
+				t.Errorf("wholesale override has %d entries, want %d", len(env), len(tt.opts.extraEnv))
+			}
+		})
 	}
 }
 
